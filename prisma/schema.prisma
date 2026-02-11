@@ -1,0 +1,50 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Problem {
+  id        Int      @id @default(autoincrement())
+  url       String   @unique
+  name      String   
+  platform  Platform
+  
+  personalRating Difficulty 
+  
+  // SRS Fields
+  nextReviewDate DateTime
+  lastReviewed   DateTime   @default(now())
+  intervalDays   Int        @default(1)
+  
+  // --- NEW FIELDS ---
+  reviewCount    Int        @default(0) // How many times reviewed?
+  isArchived     Boolean    @default(false) // If true, never show in "Due"
+  // ------------------
+
+  notes     String?  
+  createdAt DateTime @default(now())
+
+  @@index([nextReviewDate])
+}
+
+enum Platform {
+  CODEFORCES
+  LEETCODE
+  OTHER
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
