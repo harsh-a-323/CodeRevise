@@ -10,7 +10,8 @@ import { revalidatePath } from "next/cache";
 export async function addProblemAction(url: string, difficulty: Difficulty, manualName?: string) {
   try {
     await addProblem(url, difficulty, manualName);
-    revalidatePath("/"); 
+    revalidatePath("/");
+    revalidatePath("/db");
     return { success: true };
   } catch (error) {
     console.error(error);
@@ -20,20 +21,20 @@ export async function addProblemAction(url: string, difficulty: Difficulty, manu
 
 // --- 2. NEW: REVIEW ACTION (Smarter SRS Logic) ---
 const MULTIPLIERS = {
-  [Difficulty.HARD]: 1.5,   // Grow slowly (1d -> 1.5d -> 2d)
-  [Difficulty.MEDIUM]: 2.5, // Standard growth (3d -> 7d -> 17d)
-  [Difficulty.EASY]: 4.0,   // Fast growth (7d -> 28d -> 112d)
+  [Difficulty.HARD]: 0.75, // Grow slower if hard
+  [Difficulty.MEDIUM]: 1.0, // Same interval
+  [Difficulty.EASY]: 1.25,  // Fast growth (7d -> 9d)
 };
 
 export async function reviewProblemAction(id: number, rating: Difficulty) {
   try {
     const problem = await prisma.problem.findUnique({ where: { id } });
-    
+
     if (!problem) throw new Error("Problem not found");
 
     // Logic: Calculate new interval
     let newInterval = Math.ceil(problem.intervalDays * MULTIPLIERS[rating]);
-    
+
     // Safety: Minimum is always 1 day
     if (newInterval < 1) newInterval = 1;
 
@@ -50,6 +51,7 @@ export async function reviewProblemAction(id: number, rating: Difficulty) {
     });
 
     revalidatePath("/");
+    revalidatePath("/db");
     return { success: true };
   } catch (error) {
     console.error("Failed to review problem:", error);
@@ -67,10 +69,42 @@ export async function archiveProblemAction(id: number) {
       },
     });
     revalidatePath("/");
+    revalidatePath("/db");
     return { success: true };
   } catch (error) {
     console.error("Failed to archive problem:", error);
     return { success: false, error: "Failed to archive problem" };
+  }
+}
+
+// --- 4. NEW: DELETE ACTION ---
+export async function deleteProblemAction(id: number) {
+  try {
+    await prisma.problem.delete({
+      where: { id },
+    });
+    revalidatePath("/");
+    revalidatePath("/db");
+    return { success: true };
+  } catch (error) {
+    console.error("Failed to delete problem:", error);
+    return { success: false, error: "Failed to delete problem" };
+  }
+}
+
+// --- HELPER FUNCTION ---
+export async function updateNotesAction(id: number, notes: string) {
+  try {
+    await prisma.problem.update({
+      where: { id },
+      data: { notes },
+    });
+    revalidatePath("/");
+    revalidatePath("/db");
+    return { success: true };
+  } catch (error) {
+    console.error("Failed to update notes:", error);
+    return { success: false, error: "Failed to update notes" };
   }
 }
 

@@ -1,6 +1,6 @@
 
 import prisma from "./db";
-import { Difficulty,Platform } from "@/app/generated/prisma/enums";
+import { Difficulty, Platform } from "@/app/generated/prisma/enums";
 
 
 // Simple Multipliers for Spaced Repetition
@@ -27,39 +27,62 @@ export async function addProblem(url: string, difficulty: Difficulty, manualName
   let name = manualName || "Unknown Problem";
   let platform: Platform = Platform.OTHER;
 
-  // 1. Detect Platform & Fetch Metadata
-  if (url.includes("codeforces.com")) {
-    platform = Platform.CODEFORCES;
-    // Extract Contest ID and Index (e.g., 1234/A)
-    const match = url.match(/contest\/(\d+)\/problem\/(\w+)/);
-    if (match && !manualName) {
-      const [_, contestId, index] = match;
-      try {
-        const res = await fetch(`https://codeforces.com/api/problemset.problems?tags=`);
-        const data = await res.json();
-        const problem = data.result.problems.find(
-          (p: any) => p.contestId == contestId && p.index == index
-        );
-        if (problem) name = problem.name;
-        console.log(name);
-      } catch (e) {
-        console.error("CF API Failed, using fallback name");
-      }
-    }
-  } else if (url.includes("leetcode.com")) {
-    platform = Platform.LEETCODE;
-    // Fallback: Try to grab slug from URL if no name provided
-    if (!manualName) {
+  // 1. Detect Platform
+  if (url.includes("codeforces.com")) platform = Platform.CODEFORCES;
+  else if (url.includes("leetcode.com")) platform = Platform.LEETCODE;
+
+  // 2. Fetch Metadata
+  if (!manualName) {
+    if (platform === Platform.LEETCODE) {
+      // Direct parsing out of the URL is much faster and more reliable than DOM scraping
       const match = url.match(/problems\/([^/]+)/);
-      if (match) name = match[1].replace(/-/g, " "); // "two-sum" -> "two sum"
+      if (match) {
+        name = match[1].replace(/-/g, " ");
+      }
+    } else if (platform === Platform.CODEFORCES) {
+      const match = url.match(/(?:contest\/(\d+)\/problem\/(\w+))|(?:problemset\/problem\/(\d+)\/(\w+))/);
+      if (match) {
+        const contestId = parseInt(match[1] || match[3]);
+        const index = match[2] || match[4];
+
+        try {
+          const res = await fetch(`https://codeforces.com/api/problemset.problems`);
+          const data = await res.json();
+          if (data.status === "OK") {
+            const problem = data.result.problems.find(
+              (p: any) => p.contestId === contestId && p.index === index
+            );
+            if (problem && problem.name) {
+              name = problem.name;
+            }
+          }
+        } catch (e) {
+          console.error("CF API Failed", e);
+        }
+
+        // Fallback if API fails or problem is too new / hidden
+        if (name === "Unknown Problem") {
+          name = `CF ${contestId}-${index}`;
+        }
+      }
+    } else {
+      // Platform.OTHER logic if needed
+      try {
+        const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+        const html = await res.text();
+        const titleMatch = html.match(/<title>(.*?)<\/title>/);
+        if (titleMatch && titleMatch[1]) {
+          name = titleMatch[1].trim();
+        }
+      } catch (e) {
+        console.error("Failed to fetch text");
+      }
     }
   }
 
   // 2. Save to Database
   const initialInterval = INITIAL_INTERVALS[difficulty];
 
-
-  
   await prisma.problem.create({
     data: {
       url,
@@ -70,5 +93,4 @@ export async function addProblem(url: string, difficulty: Difficulty, manualName
       nextReviewDate: calculateNextDate(initialInterval),
     },
   });
-
 }
